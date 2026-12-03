@@ -1,6 +1,9 @@
 # Pelican build output
 output/
 
+# Link preview cards drawn by plugins/social_cards.py (rebuilt when missing)
+.cache/
+
 # Python
 __pycache__/
 *.py[cod]

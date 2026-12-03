@@ -7,10 +7,11 @@ import sys
 sys.path.append(os.curdir)
 from pelicanconf import *
 
-# If your site is available via HTTPS, make sure SITEURL begins with https://
-# SITEURL is injected at build time by the CI workflow via --extra-settings.
-# For a local publish build: pelican content -s publishconf.py --extra-settings "SITEURL='https://your-org.github.io/argus-blog'"
-SITEURL = os.environ.get("SITEURL", "")
+# The CI workflow sets SITEURL through the environment. Without it the build
+# uses the public origin, because canonical links and link preview tags need
+# absolute URLs. To build for another origin:
+#   SITEURL=https://example.org uv run pelican content --settings publishconf.py
+SITEURL = (os.environ.get("SITEURL") or "https://blog.byteray.co.uk").rstrip("/")
 RELATIVE_URLS = False
 
 FEED_ALL_ATOM = "feeds/all.atom.xml"

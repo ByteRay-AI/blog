@@ -2,6 +2,18 @@
 
 {% block title %}{{ article.title }} &middot; {{ SITENAME }}{% endblock %}
 
+{# Link preview tags. Drafts have no card of their own and keep the site card. #}
+{% block description %}{{ (article.summary|striptags|truncate(200) if article.summary else SITE_DESCRIPTION)|e }}{% endblock %}
+{% block og_type %}article{% endblock %}
+{% block og_title %}{{ article.title|e }}{% endblock %}
+{% block og_image %}{% if article.status == 'draft' %}social/site.png{% else %}social/{{ article.slug }}.png{% endif %}{% endblock %}
+{% block og_extra %}
+    <meta property="article:published_time" content="{{ article.date.isoformat() }}">
+    {% if article.modified %}<meta property="article:modified_time" content="{{ article.modified.isoformat() }}">{% endif %}
+    {% for tag in article.tags %}<meta property="article:tag" content="{{ tag|e }}">
+    {% endfor %}
+{% endblock %}
+
 {% block body %}
 <article class="post">
     <div class="container">

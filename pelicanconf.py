@@ -3,6 +3,14 @@ SITENAME = "ByteRay Blog"
 SITESUBTITLE = "Security and engineering"
 SITEURL = ""
 
+# Shown in link previews and search results for pages without their own summary.
+SITE_DESCRIPTION = (
+    "Security research and engineering notes from ByteRay. Vulnerability "
+    "write-ups, disclosure reviews and how we build Argus."
+)
+# Optional X account for the twitter:site tag, e.g. "@handle". Empty leaves the tag out.
+TWITTER_HANDLE = ""
+
 PATH = "content"
 
 # Each Markdown file under content/posts/ becomes one blog post.
@@ -14,6 +22,20 @@ DEFAULT_LANG = "en"
 
 # --- Custom theme ---------------------------------------------------------
 THEME = "themes/argus"
+
+# Draws output/social/*.png, the images shown when a link is shared.
+PLUGIN_PATHS = ["plugins"]
+PLUGINS = ["social_cards"]
+
+# --- Favicon --------------------------------------------------------------
+# The same icon files byteray.co.uk serves, copied to the site root so that
+# /favicon.ico resolves for clients that never read the <link> tags.
+STATIC_PATHS = ["extra"]
+EXTRA_PATH_METADATA = {
+    "extra/favicon.ico": {"path": "favicon.ico"},
+    "extra/favicon.svg": {"path": "favicon.svg"},
+    "extra/apple-touch-icon.png": {"path": "apple-touch-icon.png"},
+}
 
 # Content hash of the stylesheet, appended to its URL in base.html. GitHub Pages
 # serves static files with a 4 hour cache, so without this a CSS change keeps
