@@ -4,7 +4,7 @@ Slug: wolfssl-251-advisories-review
 Author: Mehrun P. Hunter and Shahriyar Jalayeri
 Category: Security
 Tags: wolfssl, tls, embedded, iot, cryptography, authentication, disclosure
-Summary: We reviewed wolfSSL and published 251 advisories: 6 Critical, 40 High, 72 Medium and 133 Low. The standard build held up well. The serious problems were in the options device makers switch on, and almost none of the fixes are in a stable release yet.
+Summary: We reviewed wolfSSL and published 251 advisories: 6 Critical, 40 High, 72 Medium and 133 Low. The standard build held up well. The serious problems were in the options device makers switch on, and half of them are memory corruption.
 
 wolfSSL is a TLS library for small devices. TLS is what encrypts a network connection and proves who is at the other end, and on servers and laptops that job usually belongs to OpenSSL. wolfSSL does it in a fraction of the space, small enough for a sensor, a modem or a car component, and that is why device makers choose it.
 
@@ -28,11 +28,28 @@ A standard wolfSSL build, the kind you get with default settings on a Linux serv
 
 That is less reassuring than it sounds, because device makers rarely ship the default. wolfSSL is built to be tailored. You turn on support for your chip, pick a memory model that suits a small board, and add the OpenSSL compatibility layer so existing code keeps working. The serious bugs were in those options. So the question for anyone shipping wolfSSL is which options their build has on, and each advisory states the configuration it needs.
 
-## Memory corruption before anyone has logged in
+## Memory corruption, half of the serious findings
+
+wolfSSL is written in C, a language that leaves it to the programmer to keep every piece of data inside the memory set aside for it. When that slips, data from the network lands on top of something else, or the program keeps using memory it has already given back. The usual result is a crash, and with enough control over what gets written an attacker can run code on the device. Of the 46 Critical and High advisories, 23 are bugs of this kind.
 
 Five of the six Critical advisories are one mistake repeated in different parts of the handshake. On builds that use one of wolfSSL's alternative maths libraries and allow Diffie-Hellman keys larger than 4096 bits, wolfSSL worked out a shared key that was bigger than the space set aside for it. The excess, up to 512 bytes, was written over whatever sat next to it in memory.
 
 This happens during the opening handshake, before either side has proved its identity. On a server, anyone who can reach the TLS port can trigger it, with no account and no certificate. We reproduced it as a crash. Whether an attacker can go from there to running code depends on the device, and we did not demonstrate that. The attacker cannot freely choose the bytes that get written, which makes it harder.
+
+Three High advisories trace back to a single line. Some embedded compilers only accept C89, the 1989 version of the language, and wolfSSL has a build mode for them. C89 has no function that formats text with a length limit, so in that mode wolfSSL swaps in the one without a limit.
+
+<figure style="max-width: 820px; margin: 1.5rem auto;">
+<img src="{attach}/attachments/wolfssl-c89-snprintf.png" alt="Source excerpt from wolfSSL's types.h. A comment reads: snprintf not available for C89, so remap using macro. The line below defines the length-limited formatting call as plain sprintf and leaves the length out." style="width: 100%; height: auto; display: block;">
+<figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 1.</strong> The C89 substitution in wolfSSL 5.9.2. The highlighted line takes a length and does not pass it on, so the limit the calling code asked for is never applied.</figcaption>
+</figure>
+
+When a program on such a build prints a certificate or a certificate request, for a log or an admin page, text from that certificate is formatted into a fixed space of 80 or 129 bytes. A longer value runs past the end, and whoever supplied the certificate decides how far. We reproduced all three. In one test a certificate with a 200-character name was enough.
+
+Another group is memory that gets used after it has been released. A server can keep TLS sessions in its own store and hand one back to wolfSSL when a client returns. In three places wolfSSL released a session the application still held. The next client to ask for that session, which takes no credentials, made the server read memory it no longer owned and release it a second time. Whether a server is exposed depends on how its own code talks to wolfSSL.
+
+Small boards often have no general-purpose memory manager, so wolfSSL can run from fixed pools that the device maker sets aside. In two findings, memory taken from a pool is handed back to the wrong owner. A client can cause the first through the hostname it asks for, and the server crashes when the connection closes. A server can cause the second in a client by sending an unusually long value with a session ticket.
+
+wolfSSL also ships a traffic inspection tool that decrypts captured TLS sessions for monitoring. One of the Critical key exchange findings is in that tool, and in two High ones a crafted record makes it read past the end of its buffer. The attacker there is one end of a connection being watched.
 
 ## Devices that all share the same random numbers
 
@@ -40,7 +57,7 @@ Encryption keys are secret only if the random numbers behind them cannot be pred
 
 <figure style="max-width: 820px; margin: 1.5rem auto;">
 <img src="{attach}/attachments/wolfssl-test-seed.png" alt="Source excerpt from wolfSSL's random.c. A compiler warning reads: write a real random seed, just for testing now. Below it, a loop fills the seed buffer with the counter value." style="width: 100%; height: auto; display: block;">
-<figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 1.</strong> The placeholder in wolfSSL 5.9.2. The highlighted loop fills the random seed with a counting sequence, and the warning above it was the only signal to the person building the software.</figcaption>
+<figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 2.</strong> The placeholder in wolfSSL 5.9.2. The highlighted loop fills the random seed with a counting sequence, and the warning above it was the only signal to the person building the software.</figcaption>
 </figure>
 
 The build prints a warning and finishes. The device then works normally, and every key it generates is the same as on every other device built that way, after every reboot. Anyone with the public source code can calculate those keys. We built it and got identical output from two separate runs. This is the sixth Critical advisory.
@@ -55,7 +72,7 @@ Many device fleets and internal services use client certificates, so that only e
 
 <figure style="max-width: 820px; margin: 1.5rem auto;">
 <img src="{attach}/attachments/wolfssl-ticket-auth.png" alt="Source excerpt from wolfSSL's tls.c. After a session ticket is accepted, a comment reads: SERVER: ticket is peer auth. The next line marks the peer as authenticated." style="width: 100%; height: auto; display: block;">
-<figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 2.</strong> The server code that accepts a session ticket in wolfSSL 5.9.2. The highlighted lines mark the client as authenticated because the ticket was valid.</figcaption>
+<figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 3.</strong> The server code that accepts a session ticket in wolfSSL 5.9.2. The highlighted lines mark the client as authenticated because the ticket was valid.</figcaption>
 </figure>
 
 Where a server handed out tickets on a connection that did not require a certificate and accepted them on one that did, a client with no certificate could connect to the protected one. We reproduced this on TLS 1.2 and TLS 1.3. The server's own verification result read as success, so an application that trusted that result had no sign the check had been skipped.
@@ -82,21 +99,16 @@ The table lists the findings above and the other High ones we would check first.
 | Session ticket accepted in place of a client certificate | Access without a certificate | [BYTERAY-2026-0304](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0304.html) |
 | Leftover session on a reused server connection | Takeover of the previous client's session, with readable traffic | [BYTERAY-2026-0307](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0307.html) |
 | Repeated or all-zero value in authenticated encryption | Message recovery and forgery | [BYTERAY-2026-0319](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0319.html) to 0324 |
-| Server memory released to the wrong pool after a hostname switch | A remote crash and memory corruption, triggered by the hostname the client asks for | [BYTERAY-2026-0303](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0303.html) |
-| Session cache frees a session the application still holds | Use of freed memory when a client resumes a session | [BYTERAY-2026-0299](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0299.html) |
-| Certificate printing in C89 builds | A long name in a certificate overflows the stack of the program that prints it | [BYTERAY-2026-0308](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0308.html) |
+| Certificate printing in C89 builds | A long value in a certificate overflows the stack of the program that prints it | [BYTERAY-2026-0308](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0308.html) to 0310 |
+| Session cache frees a session the application still holds | Use of freed memory when a client resumes a session | [BYTERAY-2026-0299](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0299.html) to 0301 |
+| Pool memory released to the wrong owner | A remote crash and memory corruption, triggered by the hostname a client asks for or by a server's session ticket | [BYTERAY-2026-0302](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0302.html), [0303](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0303.html) |
+| Traffic inspection tool reads past its buffer | A crash of the monitoring process | [BYTERAY-2026-0312](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0312.html), [0314](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0314.html) |
 | Compressed record handling | A peer writes about 17 KB past a buffer. Fixed in 5.9.4. | [BYTERAY-2026-0337](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0337.html) |
 | Silicon Labs secure chip support | Memory corruption while a certificate is being read | [BYTERAY-2026-0220](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0220.html) |
 
-## What wolfSSL has done, and what is still open
+## Reported to wolfSSL
 
-We reported the findings to wolfSSL in the last ten days of September. Their engineers worked through them, and the first fix was merged eight days after our first report. Several of the fixes thank ByteRay in the commit message. A few of the issues wolfSSL had already found and was fixing when our report arrived. We list those as well, because devices in the field still run the affected versions.
-
-We have since gone back through 71 of the advisories and compared each one with wolfSSL's current development code. Forty are fixed, and the tracker marks them Patched. That covers five of the six Critical findings and eleven of the High ones. Eight more are partly fixed. One of those is Critical, the key exchange flaw as it appears in wolfSSL's traffic inspection tool. Another 23 Medium and Low findings were still open when we checked on 3 December.
-
-The other 180 advisories stay marked Disclosed until we have done the same check for each. wolfSSL has merged changes for some of those too, including the client certificate bypass and the reused connection finding, and we have not retested them yet.
-
-The latest stable release, 5.9.4, came out on 25 September, before almost all of these fixes. Of the 40 we have confirmed, one is in 5.9.4 and the other 39 are only in the development branch. A product that follows stable releases does not have them yet.
+We reported every one of these findings to wolfSSL before publishing, and their engineers have been working through the reports and fixing the code. Each advisory on the tracker shows its current status.
 
 ## If you ship wolfSSL
 
@@ -106,6 +118,6 @@ These are the things to take to your engineering team.
 - Get the list of build options that are switched on and compare it with the advisories.
 - Search your build logs for the phrase "write a real random seed". If it is there, plan to replace the keys those devices generated.
 - If you use client certificates and session tickets together, keep separate ticket keys for endpoints with different rules until you have the fix.
-- Decide whether to take the fixes from the development branch now or wait for the next stable release.
+- For each advisory that applies to you, check its status on the tracker and ask your supplier when the fix reaches the version you ship.
 
 All 251 advisories are on pop.byteray.co.uk, and [this view](https://pop.byteray.co.uk/?vendor=wolfSSL) shows the wolfSSL set on its own.
