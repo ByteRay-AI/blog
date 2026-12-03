@@ -1,91 +1,85 @@
-Title: 251 Advisories in wolfSSL, the TLS Library Inside Billions of Devices
+Title: Wolftrap: What Breaks in wolfSSL When Devices Leave the Default Build
 Date: 2026-12-03
 Slug: wolfssl-251-advisories-review
 Author: Mehrun P. Hunter and Shahriyar Jalayeri
 Category: Security
 Tags: wolfssl, tls, embedded, iot, cryptography, authentication, disclosure
-Summary: We reviewed wolfSSL and published 251 advisories: 6 Critical, 40 High, 72 Medium and 133 Low. The standard build held up well. The serious problems were in the options device makers switch on, and half of them are memory corruption.
+Summary: On a default Linux build, wolfSSL held up well when we looked at it. On the tailored builds that ship inside routers, cellular modems and industrial gear, we found memory corruption on the opening handshake, devices generating keys from a counting loop and session tickets that walk straight past client certificate checks.
 
-wolfSSL is a TLS library for small devices. TLS is what encrypts a network connection and proves who is at the other end, and on servers and laptops that job usually belongs to OpenSSL. wolfSSL does it in a fraction of the space, small enough for a sensor, a modem or a car component, and that is why device makers choose it.
+When a laptop or a cloud server opens an encrypted connection, OpenSSL or BoringSSL is almost always doing the work. On a small device, where the whole firmware has to fit in a few hundred kilobytes of flash and run without a full operating system, those libraries are too heavy. That is where we keep running into wolfSSL.
 
-By wolfSSL's own count, its products secure more than 2 billion applications and devices, and there are over 5 billion copies in production. The company lists routers, IP phones, printers, card readers, cars, industrial automation, smart grid equipment, smart home hubs and databases among the places it runs. It does not name most of its customers, as a matter of policy. The public names include MySQL, its first major user, and the open source projects that bundle it: OpenWrt, curl, Mongoose and Ubuntu. Its published case studies cover Cinterion cellular modules, the INSTEON smart home hub, Sensity's networked LED lighting and Gesytec's temperature monitoring receivers.
+If you look inside a home or branch router running OpenWrt, a cellular modem soldered onto a payment terminal or a utility meter, an industrial gateway, or a controller inside a car, wolfSSL is very often the code sitting on the network port. It also shows up on larger systems inside `curl` and MySQL. Even if your own engineers never picked wolfSSL, there is a fair chance you ship it anyway, because it comes tucked inside the radio modules, chip SDKs and board-support packages that product teams buy from their suppliers.
 
-A company can be running wolfSSL without having chosen it, because it arrives inside modules and products bought from someone else.
+On all of those devices, TLS is the front door. It is the piece of code that checks whether a firmware update came from you or from a stranger, whether a remote command is genuine, and whether traffic on the wire stays private. When we sat down to review wolfSSL, we wanted to see how well that door holds up on the builds that real devices run.
 
-## What we have published lately
+## Where the bugs were hiding
 
-This is the largest batch we have released. Our advisory tracker at [pop.byteray.co.uk](https://pop.byteray.co.uk/) now holds 354 advisories across 11 projects, and nearly all of them are in the software underneath a product.
+If you download wolfSSL onto a Linux machine and build it with the default settings, you get a clean, well-tested path. When we tested that default build, it held up well. Every one of our six Critical findings and almost all of the forty High ones live behind build options that are turned off by default.
 
-In the last few months that has meant 68 advisories in EDK II, the open source UEFI firmware, and [eight vulnerabilities in the U-Boot bootloader](https://blog.byteray.co.uk/blog/u-boot-security-announcement.html), most of them fixed in the 2026.10 release candidates. We published four in OP-TEE, the trusted execution environment used on Arm devices, and a flaw in lwIP's MQTT client that lets a malicious broker run code on the device that connects to it. There are smaller sets for InHand 5G modems, the EVerest electric vehicle charging stack, OpenBSD, MongoDB, Zabbix and curl. In October we wrote up [a single wolfSSL bug](https://blog.byteray.co.uk/blog/wolfssl-silabs-ecc-heap-overflow.html), in its support for Silicon Labs secure chips. It was one of the first findings from the review this post is about.
+On paper that sounds comforting, until you look at how embedded software gets built. Nobody puts a default desktop build onto a microcontroller or a cellular modem. To make wolfSSL fit a specific board, engineers flip compile-time switches: they turn on drivers for the chip's crypto hardware, swap in a smaller math library or a fixed memory pool, enable a mode for an older C compiler, or turn on the OpenSSL compatibility layer so legacy code keeps compiling.
 
-The tracker has grown enough that we added filters for vendor and severity, so you can pull up one project's advisories on their own.
+Those switches are where the bugs were waiting. Across the codebase we reported 251 issues, tested mainly on wolfSSL 5.9.2: 6 Critical, 40 High, 72 Medium and 133 Low. For a CISO or an engineering lead, the practical question is which of those switches are turned on in the firmware you ship or buy.
 
-## 251 advisories, and where they were
+## Corrupting memory before anyone logs in
 
-The wolfSSL set is 251 advisories: 6 Critical, 40 High, 72 Medium and 133 Low. Most of the testing was on wolfSSL 5.9.2.
+Half of our Critical and High findings, 23 out of 46, are memory corruption bugs. Because wolfSSL is written in C, the library has to measure every piece of incoming network data and keep it inside the space reserved for it. When a check is missing, bytes from the wire spill over into neighboring memory, or the program keeps reading and freeing memory it has already handed back.
 
-A standard wolfSSL build, the kind you get with default settings on a Linux server, held up well. All six Critical findings and most of the High ones need an option that is switched off by default.
+In a server application on a modern operating system, that at least gives an attacker a reliable way to crash the service. On an embedded device, the stakes are much higher. Small firmware images often run without address randomization or hardware memory guards, and the TLS library sits right on the network interface. If an attacker finds a way to overwrite memory during the opening handshake, before the device has asked for a password or verified a certificate, they have a direct path toward running their own code on the device.
 
-That is less reassuring than it sounds, because device makers rarely ship the default. wolfSSL is built to be tailored. You turn on support for your chip, pick a memory model that suits a small board, and add the OpenSSL compatibility layer so existing code keeps working. The serious bugs were in those options. So the question for anyone shipping wolfSSL is which options their build has on, and each advisory states the configuration it needs.
+Five of the six Critical advisories are the same mistake repeated across different parts of the Diffie-Hellman key exchange. On builds that use wolfSSL's heap-based math library and allow keys larger than 4096 bits, the library calculated a shared secret up to 1024 bytes long and wrote it into a buffer that was only 512 bytes wide. Anyone who can reach the TLS port can trigger that 512-byte overflow during the initial handshake, with no credentials at all. We stopped at reproducing the crash; turning it into code execution depends on the target device's memory layout and is harder here because the overflowing bytes are the mathematical shared secret rather than arbitrary text chosen by the attacker.
 
-## Memory corruption, half of the serious findings
-
-wolfSSL is written in C, a language that leaves it to the programmer to keep every piece of data inside the memory set aside for it. When that slips, data from the network lands on top of something else, or the program keeps using memory it has already given back. The usual result is a crash, and with enough control over what gets written an attacker can run code on the device. Of the 46 Critical and High advisories, 23 are bugs of this kind.
-
-Five of the six Critical advisories are one mistake repeated in different parts of the handshake. On builds that use one of wolfSSL's alternative maths libraries and allow Diffie-Hellman keys larger than 4096 bits, wolfSSL worked out a shared key that was bigger than the space set aside for it. The excess, up to 512 bytes, was written over whatever sat next to it in memory.
-
-This happens during the opening handshake, before either side has proved its identity. On a server, anyone who can reach the TLS port can trigger it, with no account and no certificate. We reproduced it as a crash. Whether an attacker can go from there to running code depends on the device, and we did not demonstrate that. The attacker cannot freely choose the bytes that get written, which makes it harder.
-
-Three High advisories trace back to a single line. Some embedded compilers only accept C89, the 1989 version of the language, and wolfSSL has a build mode for them. C89 has no function that formats text with a length limit, so in that mode wolfSSL swaps in the one without a limit.
+In another set of three High findings, the attacker does get to choose the exact bytes that overflow. Some embedded toolchains only support C89, the 1989 standard of the C language, and wolfSSL has a compatibility flag for them. Because C89 lacked a length-checked string formatting function, wolfSSL replaces its bounded formatting call with an unbounded one.
 
 <figure style="max-width: 820px; margin: 1.5rem auto;">
 <img src="{attach}/attachments/wolfssl-c89-snprintf.png" alt="Source excerpt from wolfSSL's types.h. A comment reads: snprintf not available for C89, so remap using macro. The line below defines the length-limited formatting call as plain sprintf and leaves the length out." style="width: 100%; height: auto; display: block;">
 <figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 1.</strong> The C89 substitution in wolfSSL 5.9.2. The highlighted line takes a length and does not pass it on, so the limit the calling code asked for is never applied.</figcaption>
 </figure>
 
-When a program on such a build prints a certificate or a certificate request, for a log or an admin page, text from that certificate is formatted into a fixed space of 80 or 129 bytes. A longer value runs past the end, and whoever supplied the certificate decides how far. We reproduced all three. In one test a certificate with a 200-character name was enough.
+On a C89 build, whenever an application formats a certificate or a certificate request into text for a log file or a management page, wolfSSL copies fields from that certificate into a small 80- or 129-byte stack buffer with no length check at all. An attacker who sends a certificate with a 200-character name writes straight past the buffer and across the program's stack, choosing both the length and the contents of what gets overwritten. We reproduced all three.
 
-Another group is memory that gets used after it has been released. A server can keep TLS sessions in its own store and hand one back to wolfSSL when a client returns. In three places wolfSSL released a session the application still held. The next client to ask for that session, which takes no credentials, made the server read memory it no longer owned and release it a second time. Whether a server is exposed depends on how its own code talks to wolfSSL.
+We saw the same class of memory hazard in three other places that real deployments rely on:
 
-Small boards often have no general-purpose memory manager, so wolfSSL can run from fixed pools that the device maker sets aside. In two findings, memory taken from a pool is handed back to the wrong owner. A client can cause the first through the hostname it asks for, and the server crashes when the connection closes. A server can cause the second in a client by sending an unusually long value with a session ticket.
+- **External session caches.** When a server keeps TLS sessions in its own database or cache and hands them back to wolfSSL as clients reconnect, three bugs caused wolfSSL to free a session the application was still holding. A returning client needs no credentials to ask for a session ID, and doing so made the server read and free that memory a second time.
+- **Fixed memory pools.** On boards that run without a general-purpose heap, wolfSSL allocates from fixed pools set aside at boot. In two findings, a client asking for a specific hostname, or a server sending a long value in a session ticket, caused wolfSSL to hand pool memory back to the wrong allocator when the connection closed, corrupting the pool or crashing the process.
+- **Network traffic inspection.** wolfSSL includes a sniffer mode that security tools use to decrypt and inspect live TLS traffic. One of the Critical key-exchange overflows and two High out-of-bounds reads live in that sniffer, where someone on a monitored connection can crash the process watching the link.
 
-wolfSSL also ships a traffic inspection tool that decrypts captured TLS sessions for monitoring. One of the Critical key exchange findings is in that tool, and in two High ones a crafted record makes it read past the end of its buffer. The attacker there is one end of a connection being watched.
+## Devices that wake up with the same keys
 
-## Devices that all share the same random numbers
-
-Encryption keys are secret only if the random numbers behind them cannot be predicted. For a list of embedded platforms where wolfSSL had no hardware random source to call, it compiled in a placeholder that hands back 0, 1, 2, 3 and so on.
+Even if an attacker never touches a memory bug, TLS is only as strong as the random numbers used to generate its keys. On a list of embedded platforms where wolfSSL did not have a built-in hardware random source to call, it fell back to a test function that fills the seed buffer with `0, 1, 2, 3` and so on.
 
 <figure style="max-width: 820px; margin: 1.5rem auto;">
 <img src="{attach}/attachments/wolfssl-test-seed.png" alt="Source excerpt from wolfSSL's random.c. A compiler warning reads: write a real random seed, just for testing now. Below it, a loop fills the seed buffer with the counter value." style="width: 100%; height: auto; display: block;">
 <figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 2.</strong> The placeholder in wolfSSL 5.9.2. The highlighted loop fills the random seed with a counting sequence, and the warning above it was the only signal to the person building the software.</figcaption>
 </figure>
 
-The build prints a warning and finishes. The device then works normally, and every key it generates is the same as on every other device built that way, after every reboot. Anyone with the public source code can calculate those keys. We built it and got identical output from two separate runs. This is the sixth Critical advisory.
+When you compile that build, the compiler prints a single warning line buried in the build log and produces a working binary. The device passes functional tests, connects over TLS, and looks healthy. Underneath, every device running that firmware wakes up after every reboot with the exact same random stream. We built two binaries and watched them produce identical output byte for byte. This is the sixth Critical advisory.
 
-Twelve High advisories cover a milder version of the same problem on specific platforms, including VxWorks 6.x, TI-RTOS, Zephyr, Nucleus and Microchip PIC32 builds without the hardware generator. There the seed comes from the clock, a tick counter or a generator that was never meant for cryptography, all of which an attacker can guess or narrow down.
+Think about what happens if an attacker notices that in a shipped product before the vendor does. They do not need to send a malicious packet or trigger a crash that might set off an alarm. By compiling the same open-source code on their own laptop, they know the sequence of numbers every device in that fleet will ever generate. They can decrypt recorded traffic and impersonate devices or servers silently.
 
-A software update does not fully repair this one. If a product shipped with a weak seed, the keys it has already generated have to be treated as known and replaced. wolfSSL's fix for the placeholder makes the build stop with an error unless the integrator supplies a real random source or explicitly accepts the weak one.
+Twelve more High advisories cover a quieter version of the same problem on specific embedded operating systems, including VxWorks 6.x, TI-RTOS, Zephyr, Nucleus and Microchip PIC32 builds without the hardware generator enabled. On those platforms, wolfSSL seeded its generator from a system clock, a boot tick counter, or a non-cryptographic generator. If an attacker knows roughly when a device booted or connected, the number of possible seeds drops small enough to guess offline.
 
-## Getting in without the client certificate
+Reporting this to wolfSSL meant they could turn that silent fallback into a hard build error, so future builds stop instead of shipping with a counting loop. For devices already in the field, though, a software update is only half the fix: any certificate or long-term key generated on a device with a predictable seed has to be treated as known and replaced.
 
-Many device fleets and internal services use client certificates, so that only enrolled devices can connect. TLS also lets a returning client skip the full handshake by presenting a ticket from an earlier session. wolfSSL treated a valid ticket as proof that the client had been authenticated, and the ticket carried no record of whether a certificate had ever been checked.
+## Walking past the client certificate check
+
+Many connected products rely on mutual TLS, where the server demands a client certificate before it will talk to a device. It is how a cloud backend knows it is talking to a real payment terminal, vehicle gateway or factory controller rather than a random scanner on the internet.
+
+To save time on repeat connections, TLS lets a server hand out an encrypted session ticket so a returning client can resume without running the full handshake again. When wolfSSL accepted a valid ticket, it marked the client as authenticated right away, without recording whether that earlier session had ever presented a client certificate.
 
 <figure style="max-width: 820px; margin: 1.5rem auto;">
 <img src="{attach}/attachments/wolfssl-ticket-auth.png" alt="Source excerpt from wolfSSL's tls.c. After a session ticket is accepted, a comment reads: SERVER: ticket is peer auth. The next line marks the peer as authenticated." style="width: 100%; height: auto; display: block;">
 <figcaption style="font-size: 0.9rem; color: #555; margin-top: 0.5rem; line-height: 1.45;"><strong>Figure 3.</strong> The server code that accepts a session ticket in wolfSSL 5.9.2. The highlighted lines mark the client as authenticated because the ticket was valid.</figcaption>
 </figure>
 
-Where a server handed out tickets on a connection that did not require a certificate and accepted them on one that did, a client with no certificate could connect to the protected one. We reproduced this on TLS 1.2 and TLS 1.3. The server's own verification result read as success, so an application that trusted that result had no sign the check had been skipped.
+In any setup where a server issues tickets on an unauthenticated endpoint, such as a public status or enrollment port, and accepts them on a port that requires a client certificate, an attacker can grab a ticket from the public port and walk straight past the certificate check on the protected one. We reproduced this on both TLS 1.2 and TLS 1.3. Worse, if the application asks wolfSSL whether the client's certificate verified, wolfSSL answers yes.
 
-A second finding affects servers that reuse a connection object for the next client instead of creating a new one. wolfSSL left part of the previous client's session behind. The next client could resume that session with no credentials at all, and the connection that followed was protected by keys that anyone watching the network could calculate. We found this one by reading the code and did not build an exploit for it.
+A second finding hits servers that reuse a connection object from one client to the next instead of allocating a fresh one each time, a common pattern on memory-constrained boards. wolfSSL left pieces of the previous client's session state inside the reused object. The next client to connect could resume the earlier client's session without credentials, and the resulting connection used keys that anyone watching the wire had enough information to calculate. Had an attacker found either of these in a deployed fleet, they could have reached internal management interfaces that the operator believed were locked behind device certificates.
 
-## Encryption that repeats itself
+## Encryption that reuses its one-time values
 
-Ciphers such as AES-GCM need a fresh one-time value for every message. If the value repeats, someone who captures the traffic can start recovering what was sent and can forge messages that pass as genuine.
+Modern authenticated ciphers such as AES-GCM and AES-CCM have one strict rule: the nonce, a one-time value mixed into each encrypted message, must never repeat under the same key. If it repeats, someone capturing traffic on the network can compare messages to recover what was sent and can forge new messages that pass the integrity check.
 
-We found six places where wolfSSL reused that value or set it to all zeros, while reporting success to the application. Five are in the OpenSSL compatibility interface, in its handling of AES-CCM, ARIA and SM4, and most of them show up when an application encrypts more than one message with the same cipher object. The sixth is in an optional multi-threaded mode, where data went out damaged and the application was told it had been sent.
-
-wolfSSL's own TLS connections do not go through that compatibility interface, so the exposure is in applications that call it directly.
+We found six places where wolfSSL either reused the previous nonce or left it as all zeros while telling the calling program that encryption succeeded. Five of them sit in the OpenSSL compatibility interface, affecting AES-CCM, ARIA and SM4 when an application encrypts more than one message with the same cipher object or passes an empty initialization vector. The sixth is in wolfSSL's optional multi-threaded mode, where outgoing records could leave the machine with an unpopulated nonce. Normal single-threaded TLS connections do not go through that compatibility interface, so the exposure is in applications that call those encryption functions directly to protect stored data or custom protocols.
 
 ## The findings to look at first
 
@@ -106,18 +100,22 @@ The table lists the findings above and the other High ones we would check first.
 | Compressed record handling | A peer writes about 17 KB past a buffer. Fixed in 5.9.4. | [BYTERAY-2026-0337](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0337.html) |
 | Silicon Labs secure chip support | Memory corruption while a certificate is being read | [BYTERAY-2026-0220](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0220.html) |
 
-## Reported to wolfSSL
+## Why finding these before an attacker matters
 
-We reported every one of these findings to wolfSSL before publishing, and their engineers have been working through the reports and fixing the code. Each advisory on the tracker shows its current status.
+Every bug in this post was sitting in public source code. Anyone with the patience to read the non-default branches or fuzz the embedded build flags could have found them too.
 
-## If you ship wolfSSL
+When an attacker reaches bugs like these first, they do not file advisories. A pre-authentication overflow in a key exchange or certificate parser becomes a quiet way into an edge router or an industrial gateway. A counting-loop random seed or a clock-based seed lets someone sit on a network link and decrypt device traffic for months without sending a single suspicious packet. A session-ticket flaw lets an outsider walk into a management interface that every architecture diagram says is locked behind client certificates.
 
-These are the things to take to your engineering team.
+We reported all of these findings to wolfSSL before publishing so their engineers could fix the code upstream, and they have been working through the reports and landing patches.
 
-- Find out where wolfSSL is, including inside modules and products you buy, and which version.
-- Get the list of build options that are switched on and compare it with the advisories.
-- Search your build logs for the phrase "write a real random seed". If it is there, plan to replace the keys those devices generated.
-- If you use client certificates and session tickets together, keep separate ticket keys for endpoints with different rules until you have the fix.
-- For each advisory that applies to you, check its status on the tracker and ask your supplier when the fix reaches the version you ship.
+For a CISO or a product security team, upstream patches are the start of the job rather than the end of it. On a cloud server, picking up a library fix takes an afternoon. In embedded systems, wolfSSL sits inside chip SDKs, cellular module firmware and board-support packages that may only ship updates once or twice a year. Once fixes land in a public repository, anyone reading the commits can see what was broken, while devices in the field are still running last year's firmware.
 
-All 251 advisories are on pop.byteray.co.uk, and [this view](https://pop.byteray.co.uk/?vendor=wolfSSL) shows the wolfSSL set on its own.
+If you build or buy connected hardware, here is what we suggest taking to your engineering team and your suppliers:
+
+- **Find out where wolfSSL lives in your stack,** including inside third-party radio modules, bootloaders and vendor SDKs, and check which version is compiled in.
+- **Pull the exact compile flags for each build.** Options such as `--enable-heapmath`, `--enable-c89`, `--enable-staticmemory` or `--enable-opensslextra` decide which advisories apply to you.
+- **Search your build logs for `write a real random seed`** and check how your platform's seed function is wired up. If a device ever generated keys from a weak or placeholder seed, a firmware update is not enough; those keys and certificates need to be replaced.
+- **Check how session tickets and client certificates interact** on your servers. Until you have the fix, keep separate ticket keys for endpoints that require a client certificate and endpoints that do not.
+- **Ask your suppliers when upstream fixes reach their releases.** Each advisory on our tracker lists the exact configuration it needs and its current status.
+
+All 251 advisories are on [pop.byteray.co.uk](https://pop.byteray.co.uk/?vendor=wolfSSL).
