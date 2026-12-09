@@ -1,5 +1,6 @@
 Title: Wolftrap: What Breaks in wolfSSL When Devices Leave the Default Build
 Date: 2026-12-03
+Modified: 2026-12-09
 Slug: wolfssl-251-advisories-review
 Author: Mehrun P. Hunter and Shahriyar Jalayeri
 Category: Security
@@ -85,20 +86,20 @@ We found six places where wolfSSL either reused the previous nonce or left it as
 
 The table lists the findings above and the other High ones we would check first. Each row links to an advisory with the affected configuration and the fix or workaround.
 
-| Finding | What it allows | Advisory |
-| --- | --- | --- |
-| Oversized key exchange on builds with the alternative maths library | Memory corruption before authentication. Crash confirmed. | [BYTERAY-2026-0293](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0293.html) to 0297 |
-| Placeholder random seed | The same predictable keys on every device | [BYTERAY-2026-0298](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0298.html) |
-| Weak random seeds on twelve embedded platforms | Guessable keys | [BYTERAY-2026-0325](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0325.html) to 0336 |
-| Session ticket accepted in place of a client certificate | Access without a certificate | [BYTERAY-2026-0304](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0304.html) |
-| Leftover session on a reused server connection | Takeover of the previous client's session, with readable traffic | [BYTERAY-2026-0307](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0307.html) |
-| Repeated or all-zero value in authenticated encryption | Message recovery and forgery | [BYTERAY-2026-0319](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0319.html) to 0324 |
-| Certificate printing in C89 builds | A long value in a certificate overflows the stack of the program that prints it | [BYTERAY-2026-0308](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0308.html) to 0310 |
-| Session cache frees a session the application still holds | Use of freed memory when a client resumes a session | [BYTERAY-2026-0299](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0299.html) to 0301 |
-| Pool memory released to the wrong owner | A remote crash and memory corruption, triggered by the hostname a client asks for or by a server's session ticket | [BYTERAY-2026-0302](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0302.html), [0303](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0303.html) |
-| Traffic inspection tool reads past its buffer | A crash of the monitoring process | [BYTERAY-2026-0312](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0312.html), [0314](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0314.html) |
-| Compressed record handling | A peer writes about 17 KB past a buffer. Fixed in 5.9.4. | [BYTERAY-2026-0337](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0337.html) |
-| Silicon Labs secure chip support | Memory corruption while a certificate is being read | [BYTERAY-2026-0220](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0220.html) |
+| Finding | What it allows | Advisory | Status |
+| --- | --- | --- | --- |
+| Oversized key exchange on builds with the alternative maths library | Memory corruption before authentication. Crash confirmed. | [BYTERAY-2026-0293](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0293.html) to 0297 | Patched on `master` (`0293`–`0296`, [PR #11345](https://github.com/wolfSSL/wolfssl/pull/11345); see [0297](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0297.html) for sniffer details) |
+| Placeholder random seed | The same predictable keys on every device | [BYTERAY-2026-0298](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0298.html) | Patched on `master` ([PR #12065](https://github.com/wolfSSL/wolfssl/pull/12065)) |
+| Weak random seeds on twelve embedded platforms | Guessable keys | [BYTERAY-2026-0325](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0325.html) to 0336 | Patched on `master` for `0325`, `0331`–`0333` ([PR #12065](https://github.com/wolfSSL/wolfssl/pull/12065)); see advisories for per-platform details |
+| Session ticket accepted in place of a client certificate | Access without a certificate | [BYTERAY-2026-0304](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0304.html) | Patched on `master` ([PR #11600](https://github.com/wolfSSL/wolfssl/pull/11600)) |
+| Leftover session on a reused server connection | Takeover of the previous client's session, with readable traffic | [BYTERAY-2026-0307](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0307.html) | Patched on `master` ([PR #11600](https://github.com/wolfSSL/wolfssl/pull/11600)) |
+| Repeated or all-zero value in authenticated encryption | Message recovery and forgery | [BYTERAY-2026-0319](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0319.html) to 0324 | Patched on `master` for `0320`–`0324` ([PR #11594](https://github.com/wolfSSL/wolfssl/pull/11594), [PR #11649](https://github.com/wolfSSL/wolfssl/pull/11649)); see [0319](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0319.html) for threaded-crypt details |
+| Certificate printing in C89 builds | A long value in a certificate overflows the stack of the program that prints it | [BYTERAY-2026-0308](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0308.html) to 0310 | Patched on `master` ([PR #11682](https://github.com/wolfSSL/wolfssl/pull/11682), [PR #11606](https://github.com/wolfSSL/wolfssl/pull/11606)) |
+| Session cache frees a session the application still holds | Use of freed memory when a client resumes a session | [BYTERAY-2026-0299](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0299.html) to 0301 | Patched on `master` ([PR #11460](https://github.com/wolfSSL/wolfssl/pull/11460)) |
+| Pool memory released to the wrong owner | A remote crash and memory corruption, triggered by the hostname a client asks for or by a server's session ticket | [BYTERAY-2026-0302](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0302.html), [0303](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0303.html) | Patched on `master` ([PR #11606](https://github.com/wolfSSL/wolfssl/pull/11606)) |
+| Traffic inspection tool reads past its buffer | A crash of the monitoring process | [BYTERAY-2026-0312](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0312.html), [0314](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0314.html) | Patched on `master` ([PR #11589](https://github.com/wolfSSL/wolfssl/pull/11589)) |
+| Compressed record handling | A peer writes about 17 KB past a buffer. | [BYTERAY-2026-0337](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0337.html) | Patched in 5.9.4 ([PR #11186](https://github.com/wolfSSL/wolfssl/pull/11186)) |
+| Silicon Labs secure chip support | Memory corruption while a certificate is being read | [BYTERAY-2026-0220](https://pop.byteray.co.uk/advisory/BYTERAY-2026-0220.html) | Patched on `master` ([PR #11530](https://github.com/wolfSSL/wolfssl/pull/11530)) |
 
 ## Why finding these before an attacker matters
 
@@ -106,7 +107,7 @@ Every bug in this post was sitting in public source code. Anyone with the patien
 
 When an attacker reaches bugs like these first, they do not file advisories. A pre-authentication overflow in a key exchange or certificate parser becomes a quiet way into an edge router or an industrial gateway. A counting-loop random seed or a clock-based seed lets someone sit on a network link and decrypt device traffic for months without sending a single suspicious packet. A session-ticket flaw lets an outsider walk into a management interface that every architecture diagram says is locked behind client certificates.
 
-We reported all of these findings to wolfSSL before publishing so their engineers could fix the code upstream, and they have been working through the reports and landing patches.
+We reported all of these findings to wolfSSL before publishing so their engineers could fix the code upstream. The Critical and High findings highlighted above are patched on wolfSSL `master` (ahead of the next stable release), with the exact pull requests and commits linked in each advisory.
 
 For a CISO or a product security team, upstream patches are the start of the job rather than the end of it. On a cloud server, picking up a library fix takes an afternoon. In embedded systems, wolfSSL sits inside chip SDKs, cellular module firmware and board-support packages that may only ship updates once or twice a year. Once fixes land in a public repository, anyone reading the commits can see what was broken, while devices in the field are still running last year's firmware.
 
